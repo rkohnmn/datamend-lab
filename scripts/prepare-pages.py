@@ -6,7 +6,7 @@ OUT=ROOT/'_site';OUT.mkdir(exist_ok=True)
 for name in ['css','js','assets','data','docs']:
     source=ROOT/name
     if source.is_dir():shutil.copytree(source,OUT/name,dirs_exist_ok=True)
-for source in [ROOT/'index.html',ROOT/'LICENSE',*ROOT.glob('*.md')]:
+for source in [ROOT/'index.html',ROOT/'datamend-compass-adapter.js',ROOT/'LICENSE',*ROOT.glob('*.md')]:
     if source.is_file():shutil.copy2(source,OUT/source.name)
 (OUT/'.nojekyll').touch()
 assert (OUT/'index.html').exists()
