@@ -61,7 +61,7 @@ export function renderMissingnessMatrix(canvas, dataset) {
 
   const padLeft = 56;
   const padRight = 20;
-  const padTop = 38;
+  const padTop = 92;
   const padBottom = 28;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
@@ -77,7 +77,13 @@ export function renderMissingnessMatrix(canvas, dataset) {
     const x = padLeft + cIdx * colW + colW / 2;
     const label = col.displayName.length > 12 ? col.displayName.slice(0, 11) + '…' : col.displayName;
     ctx.fillStyle = palette.text;
-    ctx.fillText(label, x, 20);
+    // Angled so neighbouring column names never run into each other
+    ctx.save();
+    ctx.translate(x, padTop - 6);
+    ctx.rotate(-Math.PI * 55 / 180);
+    ctx.textAlign = 'left';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
   });
 
   // Matrix cells
@@ -239,7 +245,7 @@ export function renderColumnDistribution(canvas, colProfile) {
   ctx.font = '11px "JetBrains Mono", monospace';
   topCats.forEach((item, idx) => {
     const y = padTop + idx * rowH;
-    const barLen = (item.count / maxFreq) * (plotW - 110);
+    const barLen = (item.count / maxFreq) * Math.max(40, plotW - 185);
     const label = String(item.value).length > 14 ? String(item.value).slice(0, 13) + '…' : String(item.value);
 
     ctx.fillStyle = palette.text;
