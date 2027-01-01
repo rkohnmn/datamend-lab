@@ -71,7 +71,11 @@ export function evaluateValidationRule(dataset, rule, secondaryDatasets = {}) {
         (!Array.isArray(compoundNames) || !compoundNames.length ||
           compoundNames.some(name => !resolveColumn(dataset, name)))
         ? 'Composite uniqueness references missing or unconfigured columns.'
-        : unresolvedReference ? 'Referential integrity reference dataset or column is unavailable.' : null;
+        : unresolvedReference ? 'Referential integrity reference dataset or column is unavailable.'
+        : (rule.type === VALIDATION_RULE_TYPES.CROSS_FIELD || rule.type === VALIDATION_RULE_TYPES.CUSTOM_FORMULA) &&
+          !String(rule.expression || '').trim()
+          ? `${rule.type} requires a non-empty expression.`
+          : null;
 
   if (configurationError) {
     // An untestable quality gate must not be presented as PASS (even on an empty table).
@@ -221,7 +225,7 @@ export function evaluateValidationRule(dataset, rule, secondaryDatasets = {}) {
             ? row.cells[dc.id].parsed
             : null;
         }
-        const ok = Boolean(evaluateSafeExpression(rule.expression || 'true', ctx));
+        const ok = Boolean(evaluateSafeExpression(rule.expression, ctx));
         if (ok) passing++;
         else {
           failing++;

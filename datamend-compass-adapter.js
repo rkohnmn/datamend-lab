@@ -99,7 +99,7 @@
   async function checkIncomingHandoff() {
     const params = new URLSearchParams(window.location.search);
     const handoffId = params.get('compass_handoff');
-    const returnTo = params.get('return_to') || 'https://rkohnmn.github.io/datasense-studio/compass/';
+    const returnTo = safeReturnUrl(params.get('return_to') || 'https://rkohnmn.github.io/datasense-studio/compass/');
     if (!handoffId) return null;
 
     let envelope = await readHandoffEnvelope(handoffId);
@@ -118,6 +118,29 @@
     return { envelope, returnTo, handoffId };
   }
 
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function safeReturnUrl(value) {
+    const fallback = 'https://rkohnmn.github.io/datasense-studio/compass/';
+    try {
+      const origin = (typeof window !== 'undefined' && window.location && window.location.origin) || 'https://rkohnmn.github.io';
+      const u = new URL(value || fallback, origin);
+      const allowed = ['/', '/compass/', '/datasense-studio/', '/datasense-studio/compass/'];
+      if (u.origin !== origin || !allowed.includes(u.pathname) || !['http:', 'https:'].includes(u.protocol)) {
+        return fallback;
+      }
+      return u.href;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
   function renderHandoffBanner(handoffId, returnTo, envelope) {
     if (typeof document === 'undefined') return;
     if (document.getElementById('compass-handoff-banner')) return;
@@ -129,12 +152,14 @@
     banner.style.cssText = 'background: #0D1014; color: #F6F4EE; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #10B981; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13px; z-index: 10000; position: sticky; top: 0; box-shadow: 0 2px 10px rgba(0,0,0,0.2);';
 
     const rowCount = (envelope && envelope.dataset && envelope.dataset.rows) ? envelope.dataset.rows.length : 'Staged';
-    const targetVar = (envelope && envelope.targetVariable) ? ` · Target: <strong>${envelope.targetVariable}</strong>` : '';
+    const targetVar = (envelope && envelope.targetVariable)
+      ? ` · Target: <strong>${escapeHtml(envelope.targetVariable)}</strong>`
+      : '';
 
     banner.innerHTML = `
       <div style="display:flex; align-items:center; gap:10px;">
         <span style="background:#10B981; color:#0D1014; font-weight:700; padding:2px 6px; border-radius:3px; font-size:11px;">COMPASS ACTIVE</span>
-        <span>Handoff: <code style="font-family:monospace; color:#38BDF8;">${handoffId}</code> (${rowCount} rows${targetVar})</span>
+        <span>Handoff: <code style="font-family:monospace; color:#38BDF8;">${escapeHtml(handoffId)}</code> (${escapeHtml(rowCount)} rows${targetVar})</span>
       </div>
       <div style="display:flex; gap:10px; align-items:center;">
         <button id="btn-compass-roundtrip-return" type="button" class="btn btn-sm" style="background:#10B981; color:#0D1014; font-weight:700; border:none; padding:8px 16px; border-radius:6px; cursor:pointer; font-size:13px; display:flex; align-items:center; gap:6px;">
@@ -182,7 +207,7 @@
       auditSummary
     });
 
-    const dest = returnToUrl || 'https://rkohnmn.github.io/datasense-studio/compass/';
+    const dest = safeReturnUrl(returnToUrl);
     const sep = dest.includes('?') ? '&' : '?';
     window.location.href = `${dest}${sep}compass_return=${encodeURIComponent(handoffId)}`;
     return updated;

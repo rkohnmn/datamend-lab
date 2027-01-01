@@ -1043,13 +1043,11 @@ export const OPERATION_REGISTRY = {
       const groups = new Map();
 
       for (const row of dataset.rows) {
-        const key = compareCols
-          .map(c => {
-            const cell = row.cells[c.id];
-            if (!cell || cell.missingState !== MISSING_STATES.PRESENT) return '§MISSING';
-            return String(cell.parsed ?? cell.raw);
-          })
-          .join('||');
+        const key = JSON.stringify(compareCols.map(c => {
+          const cell = row.cells[c.id];
+          if (!cell || cell.missingState !== MISSING_STATES.PRESENT) return ['missing', cell?.missingState ?? 'MISSING'];
+          return ['value', String(cell.parsed ?? cell.raw)];
+        }));
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(row);
       }
@@ -1114,8 +1112,10 @@ export const OPERATION_REGISTRY = {
       const col = keyCols[0];
       const counts = new Map();
       for (const row of dataset.rows) {
-        const k = keyCols.map(c => String(row.cells[c.id]?.raw ?? '').trim()).join('||');
-        if (k && !k.startsWith('||')) counts.set(k, (counts.get(k) || 0) + 1);
+        const k = JSON.stringify(keyCols.map(c => String(row.cells[c.id]?.raw ?? '').trim()));
+        if (keyCols.some(c => String(row.cells[c.id]?.raw ?? '').trim() !== '')) {
+          counts.set(k, (counts.get(k) || 0) + 1);
+        }
       }
 
       const labelBase = keyCols.map(c => c.displayName).join('_');
@@ -1142,8 +1142,8 @@ export const OPERATION_REGISTRY = {
 
       let dupCount = 0;
       for (const row of dataset.rows) {
-        const k = keyCols.map(c => String(row.cells[c.id]?.raw ?? '').trim()).join('||');
-        const isDup = k && (counts.get(k) || 0) > 1;
+        const k = JSON.stringify(keyCols.map(c => String(row.cells[c.id]?.raw ?? '').trim()));
+        const isDup = keyCols.some(c => String(row.cells[c.id]?.raw ?? '').trim() !== '') && (counts.get(k) || 0) > 1;
         if (isDup) dupCount++;
         row.cells[newColId] = evaluateCellState(isDup ? 'REPEATED_KEY' : 'UNIQUE', newCol);
       }
@@ -1336,7 +1336,9 @@ export const OPERATION_REGISTRY = {
         dataset.rows = dataset.rows.filter(row => {
           const ctx = {};
           for (const c of dataset.columns) {
-            ctx[c.displayName] = row.cells[c.id]?.parsed ?? row.cells[c.id]?.raw ?? null;
+            ctx[c.displayName] = row.cells[c.id]?.missingState === MISSING_STATES.PRESENT
+              ? row.cells[c.id].parsed
+              : null;
           }
           const keep = Boolean(evaluateSafeExpression(params.expression, ctx));
           if (!keep) removedRowIds.push(row._rowId);
@@ -1483,7 +1485,7 @@ export const OPERATION_REGISTRY = {
       const calcType = params.calcType || 'expression'; // 'expression', 'zscore', 'rank', 'cumsum', 'lag', 'lead', 'bin'
       const newColId = `col_${dataset.columns.length + 1}_calc_${Date.now().toString(36).slice(-3)}`;
 
-      const isNumericOut = ['zscore', 'rank', 'cumsum', 'lag', 'lead', 'expression'].includes(calcType);
+      const isNumericOut = ['zscore', 'rank', 'cumsum', 'lag', 'lead'].includes(calcType);
       const newCol = {
         id: newColId,
         index: dataset.columns.length,
@@ -1491,7 +1493,7 @@ export const OPERATION_REGISTRY = {
         originalName: newColName,
         storageType: isNumericOut ? 'float64' : 'string',
         semanticType: isNumericOut ? SEMANTIC_TYPES.DECIMAL : SEMANTIC_TYPES.CATEGORICAL,
-        confirmedType: null,
+        confirmedType: isNumericOut ? SEMANTIC_TYPES.DECIMAL : SEMANTIC_TYPES.CATEGORICAL,
         role: 'explanatory',
         nullability: true,
         unit: null,
@@ -1505,6 +1507,7 @@ export const OPERATION_REGISTRY = {
       if (calcType === 'expression') {
         const expr = String(params.expression || '');
         if (!expr) throw new Error('Calculated column expression cannot be empty.');
+        const evaluated = [];
         for (const row of dataset.rows) {
           const ctx = {};
           for (const c of dataset.columns) {
@@ -1512,9 +1515,28 @@ export const OPERATION_REGISTRY = {
               ? row.cells[c.id].parsed
               : null;
           }
-          const val = evaluateSafeExpression(expr, ctx);
-          row.cells[newColId] = evaluateCellState(val === null || val === undefined ? null : String(val), newCol);
+          evaluated.push(evaluateSafeExpression(expr, ctx));
         }
+        const presentVals = evaluated.filter(v => v !== null && v !== undefined);
+        const allBoolean = presentVals.length > 0 && presentVals.every(v => typeof v === 'boolean');
+        const allNumeric = presentVals.length > 0 && presentVals.every(v => typeof v === 'number' && Number.isFinite(v));
+        if (allBoolean) {
+          newCol.storageType = 'boolean';
+          newCol.semanticType = SEMANTIC_TYPES.BOOLEAN;
+          newCol.confirmedType = SEMANTIC_TYPES.BOOLEAN;
+        } else if (allNumeric) {
+          newCol.storageType = 'float64';
+          newCol.semanticType = SEMANTIC_TYPES.DECIMAL;
+          newCol.confirmedType = SEMANTIC_TYPES.DECIMAL;
+        } else {
+          newCol.storageType = 'string';
+          newCol.semanticType = SEMANTIC_TYPES.TEXT;
+          newCol.confirmedType = SEMANTIC_TYPES.TEXT;
+        }
+        dataset.rows.forEach((row, idx) => {
+          const val = evaluated[idx];
+          row.cells[newColId] = evaluateCellState(val === null || val === undefined ? null : String(val), newCol);
+        });
       } else {
         const srcCol = resolveColumn(dataset, params.sourceColumn || params.colId);
         if (!srcCol) throw new Error('Source column required for window calculation.');

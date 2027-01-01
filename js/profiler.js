@@ -308,13 +308,11 @@ export function profileDatasetRelationships(dataset, columnProfiles) {
 
   for (let r = 0; r < rowCount; r++) {
     const row = dataset.rows[r];
-    const sig = dataset.columns
-      .map(c => {
-        const cell = row.cells[c.id];
-        if (!cell) return '§NULL';
-        return `${cell.missingState}:${String(cell.raw ?? '')}`;
-      })
-      .join('||');
+    const sig = JSON.stringify(dataset.columns.map(c => {
+      const cell = row.cells[c.id];
+      if (!cell) return ['§NULL'];
+      return [cell.missingState, String(cell.raw ?? '')];
+    }));
     if (!rowSigMap.has(sig)) rowSigMap.set(sig, []);
     rowSigMap.get(sig).push(row._rowId);
   }
@@ -393,7 +391,8 @@ export function profileDatasetRelationships(dataset, columnProfiles) {
         for (const row of dataset.rows) {
           const a = row.cells[colA.id]?.raw;
           const b = row.cells[colB.id]?.raw;
-          if (!a || !b) continue;
+          if (a === null || a === undefined || String(a).trim() === '' ||
+              b === null || b === undefined || String(b).trim() === '') continue;
           if (mapAB.has(a) && mapAB.get(a) !== b) {
             holds = false;
             break;
