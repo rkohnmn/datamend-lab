@@ -87,6 +87,26 @@ export function isLeadingZeroIdentifier(strVal) {
   return false;
 }
 
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInMonth(year, month) {
+  return [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] || 0;
+}
+
+function isValidCalendarDate(year, month, day) {
+  return year >= 1000 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
+}
+
+function isValidClockTime(hour, minute, second) {
+  return hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59;
+}
+
+function isoDateString(year, month, day) {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 /**
  * Checks if a date string is ambiguous between US (MM/DD/YYYY) and International (DD/MM/YYYY),
  * e.g., "03/04/2026" where both first and second components are <= 12 and unequal.
@@ -103,13 +123,16 @@ export function detectDateAmbiguity(strVal) {
       const year = Number(iso[1]);
       const month = Number(iso[2]);
       const day = Number(iso[3]);
-      const valid = month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1000 && year <= 9999;
+      const hour = iso[4] !== undefined ? Number(iso[4]) : 0;
+      const minute = iso[5] !== undefined ? Number(iso[5]) : 0;
+      const second = iso[6] !== undefined ? Number(iso[6]) : 0;
+      const valid = isValidCalendarDate(year, month, day) && (!iso[4] || isValidClockTime(hour, minute, second));
       return {
         isDateCandidate: true,
         ambiguous: false,
         format: iso[4] ? 'ISO_DATETIME' : 'ISO_DATE',
         valid,
-        isoValue: valid ? `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}${iso[4] ? `T${iso[4]}:${iso[5]}:${iso[6] || '00'}Z` : ''}` : null
+        isoValue: valid ? `${isoDateString(year, month, day)}${iso[4] ? `T${iso[4]}:${iso[5]}:${iso[6] || '00'}Z` : ''}` : null
       };
     }
     return { isDateCandidate: false, ambiguous: false };
@@ -120,40 +143,72 @@ export function detectDateAmbiguity(strVal) {
   if (year < 100) year += year >= 50 ? 1900 : 2000;
 
   if (p1 > 12 && p2 >= 1 && p2 <= 12 && p1 <= 31) {
+    const valid = isValidCalendarDate(year, p2, p1);
+    return {
+      isDateCandidate: true,
+      ambiguous: false,
+      format: valid ? 'DD/MM/YYYY' : 'INVALID_DATE',
+      valid,
+      isoValue: valid ? isoDateString(year, p2, p1) : null
+    };
+  }
+  if (p2 > 12 && p1 >= 1 && p1 <= 12 && p2 <= 31) {
+    const valid = isValidCalendarDate(year, p1, p2);
+    return {
+      isDateCandidate: true,
+      ambiguous: false,
+      format: valid ? 'MM/DD/YYYY' : 'INVALID_DATE',
+      valid,
+      isoValue: valid ? isoDateString(year, p1, p2) : null
+    };
+  }
+  if (p1 >= 1 && p1 <= 12 && p2 >= 1 && p2 <= 12) {
+    const mdyValid = isValidCalendarDate(year, p1, p2);
+    const dmyValid = isValidCalendarDate(year, p2, p1);
+    if (!mdyValid && !dmyValid) {
+      return {
+        isDateCandidate: true,
+        ambiguous: false,
+        format: 'INVALID_DATE',
+        valid: false,
+        isoValue: null
+      };
+    }
+    if (p1 === p2) {
+      return {
+        isDateCandidate: true,
+        ambiguous: false,
+        format: mdyValid ? 'SYMMETRIC_SLASH' : 'INVALID_DATE',
+        valid: mdyValid,
+        isoValue: mdyValid ? isoDateString(year, p1, p2) : null
+      };
+    }
+    if (mdyValid && dmyValid) {
+      return {
+        isDateCandidate: true,
+        ambiguous: true,
+        format: 'AMBIGUOUS_SLASH',
+        valid: true,
+        isoIfMDY: isoDateString(year, p1, p2),
+        isoIfDMY: isoDateString(year, p2, p1)
+      };
+    }
+    // Only one convention yields a real calendar date, so the value is unambiguous.
+    if (mdyValid) {
+      return {
+        isDateCandidate: true,
+        ambiguous: false,
+        format: 'MM/DD/YYYY',
+        valid: true,
+        isoValue: isoDateString(year, p1, p2)
+      };
+    }
     return {
       isDateCandidate: true,
       ambiguous: false,
       format: 'DD/MM/YYYY',
       valid: true,
-      isoValue: `${String(year).padStart(4, '0')}-${String(p2).padStart(2, '0')}-${String(p1).padStart(2, '0')}`
-    };
-  }
-  if (p2 > 12 && p1 >= 1 && p1 <= 12 && p2 <= 31) {
-    return {
-      isDateCandidate: true,
-      ambiguous: false,
-      format: 'MM/DD/YYYY',
-      valid: true,
-      isoValue: `${String(year).padStart(4, '0')}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`
-    };
-  }
-  if (p1 >= 1 && p1 <= 12 && p2 >= 1 && p2 <= 12) {
-    if (p1 === p2) {
-      return {
-        isDateCandidate: true,
-        ambiguous: false,
-        format: 'SYMMETRIC_SLASH',
-        valid: true,
-        isoValue: `${String(year).padStart(4, '0')}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`
-      };
-    }
-    return {
-      isDateCandidate: true,
-      ambiguous: true,
-      format: 'AMBIGUOUS_SLASH',
-      valid: true,
-      isoIfMDY: `${String(year).padStart(4, '0')}-${String(p1).padStart(2, '0')}-${String(p2).padStart(2, '0')}`,
-      isoIfDMY: `${String(year).padStart(4, '0')}-${String(p2).padStart(2, '0')}-${String(p1).padStart(2, '0')}`
+      isoValue: isoDateString(year, p2, p1)
     };
   }
   return {
@@ -751,7 +806,9 @@ export function createDataset({
 
   const originalSnapshot = {
     columns: structuredClone(columns),
-    rows: structuredClone(rows)
+    rows: structuredClone(rows),
+    validationRules: structuredClone(validationRules),
+    learnedParameters: {}
   };
 
   return {
@@ -799,6 +856,8 @@ export function cloneWorkingState(dataset) {
 export function restoreOriginalDataset(dataset) {
   dataset.columns = structuredClone(dataset.originalSnapshot.columns);
   dataset.rows = structuredClone(dataset.originalSnapshot.rows);
+  dataset.validationRules = structuredClone(dataset.originalSnapshot.validationRules || []);
+  dataset.learnedParameters = structuredClone(dataset.originalSnapshot.learnedParameters || {});
   dataset.history = [];
   dataset.redoStack = [];
   dataset.revision += 1;

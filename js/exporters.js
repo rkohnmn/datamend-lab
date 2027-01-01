@@ -210,9 +210,11 @@ export function escapeDelimitedCell(val, delimiter = ',', sanitizeFormulaInjecti
 
   if (sanitizeFormulaInjection && str.length > 0) {
     const firstChar = str.charAt(0);
-    if (['=', '+', '-', '@', '\t', '\r'].includes(firstChar)) {
-      // Allow plain negative numbers like -42.5, sanitize everything else
-      const isPlainNegativeNumber = firstChar === '-' && /^-\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?$/.test(str);
+    const probe = str.replace(/^[\t\r\n ]+/, '');
+    const probeChar = probe.charAt(0);
+    if (['=', '+', '-', '@', '\t', '\r', '\n'].includes(firstChar) || ['=', '+', '-', '@'].includes(probeChar)) {
+      // Allow plain negative numbers like -42.5, including a leading-space variant.
+      const isPlainNegativeNumber = probeChar === '-' && /^-\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?$/.test(probe);
       if (!isPlainNegativeNumber) {
         str = "'" + str;
       }
